@@ -10,6 +10,7 @@ from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from fastapi import APIRouter, HTTPException, status, Request
 from passlib.context import CryptContext
 
+from app.core.configuracion import settings
 from app.core.seguridad import crear_token_jwt
 from app.servicios.servicio_supabase import servicio_supabase, _BD_LOCAL_PERFILES
 
@@ -94,12 +95,23 @@ async def login_personal_medico(credenciales: EsquemaCredencialesEntrada, reques
     correo_limpio = str(credenciales.correo).strip().lower()
     password_ingresado = str(credenciales.password).strip()
 
-    # 1. Buscar perfil registrado en Supabase
-    cliente = servicio_supabase.obtener_cliente()
+    # El modo demo es una ruta local explícita; no es contingencia del proveedor.
     perfil_encontrado = None
+    perfil_de_demo = settings.autenticacion_demo_habilitada
+    if settings.AUTH_DEMO_ENABLED and not perfil_de_demo:
+        raise HTTPException(status_code=503, detail="Autenticación demo no permitida en este entorno.")
 
-    if cliente:
+    if perfil_de_demo:
+        for p in _BD_LOCAL_PERFILES.values():
+            p_correo = (p.get("correo") or p.get("email") or "").strip().lower()
+            if p_correo == correo_limpio:
+                perfil_encontrado = dict(p)
+                break
+    else:
         try:
+            cliente = servicio_supabase.obtener_cliente()
+            if cliente is None:
+                raise HTTPException(status_code=503, detail="Proveedor de autenticación no disponible.")
             try:
                 res = cliente.table("perfiles").select("*, especialidades(nombre), roles(codigo)").eq("correo", correo_limpio).execute()
                 if res.data:
@@ -120,16 +132,12 @@ async def login_personal_medico(credenciales: EsquemaCredencialesEntrada, reques
                 res = cliente.table("perfiles").select("*").eq("correo", correo_limpio).execute()
                 if res.data:
                     perfil_encontrado = res.data[0]
-        except Exception as e:
-            logger.warning(f"Aviso consultando perfiles en Supabase durante login: {e}")
-
-    # 2. Buscar en memoria local de perfiles si no está en Supabase
-    if not perfil_encontrado:
-        for p in _BD_LOCAL_PERFILES.values():
-            p_correo = (p.get("correo") or p.get("email") or "").strip().lower()
-            if p_correo == correo_limpio:
-                perfil_encontrado = dict(p)
-                break
+        except HTTPException:
+            raise
+        except Exception:
+            # No registrar excepciones del SDK: pueden incluir configuración o datos.
+            logger.warning("Proveedor de autenticación no disponible durante login")
+            raise HTTPException(status_code=503, detail="Proveedor de autenticación no disponible.") from None
 
     # 3. Validación estricta: Si el usuario no existe, lanzar error 401 unificado
     if not perfil_encontrado:
@@ -156,9 +164,9 @@ async def login_personal_medico(credenciales: EsquemaCredencialesEntrada, reques
 
     # Si la clave almacenada no es un hash Bcrypt pero coincide con hash por defecto
     if not verificar_password(password_ingresado, clave_almacenada):
-        # Permitir validación de hash por defecto para cuentas semilla
+        # La compatibilidad de cuentas semilla nunca se usa para perfiles remotos.
         hash_semilla_defecto = "$2b$12$7cuqvkzmfbMrb.S9LH1VXuE05a6XA0zLAYMmjfSMCUyFKCcKWMx3K"
-        if not (clave_almacenada in ["123456", ""] and verificar_password(password_ingresado, hash_semilla_defecto)):
+        if not (perfil_de_demo and clave_almacenada in ["123456", ""] and verificar_password(password_ingresado, hash_semilla_defecto)):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Credenciales de acceso incorrectas.",

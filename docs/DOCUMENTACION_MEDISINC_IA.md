@@ -1,3 +1,5 @@
+> Configuración actual del login y demo explícita: [Seguridad de autenticación (M01)](SEGURIDAD_AUTENTICACION.md).
+
 # INFORME DE ACTIVIDAD DESARROLLADA: ESPECIFICACIÓN DE REQUISITOS DE SOFTWARE Y DISEÑO DE SISTEMA
 
 **Nombre Completo:** Kevin Gustavo Zarate Espinoza / Equipo de Desarrollo MediSinc-IA  

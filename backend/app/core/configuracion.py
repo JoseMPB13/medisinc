@@ -5,6 +5,7 @@ con validación estricta de seguridad en entornos productivos.
 """
 
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Optional, List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import model_validator
@@ -37,6 +38,8 @@ class Configuracion(BaseSettings):
     VERSION: str = "2.0.0"
     ENVIRONMENT: str = "development"
     ENTORNO: str = "development"
+    # La autenticación de demostración exige una decisión explícita y local.
+    AUTH_DEMO_ENABLED: bool = False
     PORT: int = 8000
     PUERTO: int = 8000
     API_V1_PREFIX: str = "/api/v1"
@@ -72,8 +75,23 @@ class Configuracion(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(str(ARCHIVO_ENV_RAIZ), "../.env", ".env"),
         env_file_encoding="utf-8",
-        extra="ignore"
+        extra="ignore",
+        hide_input_in_errors=True
     )
+
+    @property
+    def es_produccion(self) -> bool:
+        """Cualquiera de los dos aliases productivos impide habilitar demo."""
+        return any(str(v).strip().lower() in {"production", "produccion", "prod"}
+                   for v in (self.ENVIRONMENT, self.ENTORNO))
+
+    @property
+    def autenticacion_demo_habilitada(self) -> bool:
+        """Solo habilita perfiles locales por opt-in en development/test."""
+        return self.AUTH_DEMO_ENABLED and all(
+            str(v).strip().lower() in {"development", "test"}
+            for v in (self.ENVIRONMENT, self.ENTORNO)
+        )
 
     @model_validator(mode="after")
     def validar_secretos_en_produccion(self):
@@ -81,8 +99,9 @@ class Configuracion(BaseSettings):
         Valida rigurosamente que las claves criptográficas no usen valores por defecto
         ni tengan longitudes insuficientes cuando se ejecuta en entorno de producción.
         """
-        entorno = (self.ENVIRONMENT or self.ENTORNO or "development").lower()
-        if entorno in ["production", "produccion", "prod"]:
+        if self.AUTH_DEMO_ENABLED and not self.autenticacion_demo_habilitada:
+            raise ValueError("AUTH_DEMO_ENABLED solo se permite explícitamente en development/test")
+        if self.es_produccion:
             secretos = {
                 "AES_SECRET_KEY": self.AES_SECRET_KEY,
                 "HMAC_PEPPER_KEY": self.HMAC_PEPPER_KEY,
@@ -110,6 +129,15 @@ class Configuracion(BaseSettings):
                             f"Debe configurar una clave criptográfica real generada de forma aleatoria en el archivo .env."
                         )
 
+        if self.es_produccion:
+            url = urlsplit(self.SUPABASE_URL)
+            clave = self.SUPABASE_SERVICE_ROLE_KEY
+            marcadores = ("placeholder", "mock", "coloca_aqui", "changeme")
+            if (url.scheme != "https" or not url.hostname or url.username or url.password
+                    or url.hostname in {"localhost", "127.0.0.1", "::1"}
+                    or any(m in self.SUPABASE_URL.lower() for m in marcadores)
+                    or len(clave) < 32 or any(m in clave.lower() for m in marcadores)):
+                raise ValueError("Producción requiere configuración válida de Supabase; no admite autenticación local")
         return self
 
 
