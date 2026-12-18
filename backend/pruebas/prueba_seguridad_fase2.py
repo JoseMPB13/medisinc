@@ -74,6 +74,8 @@ def test_configuracion_produccion_acepta_claves_robustas_generadas():
     """Valida que en producción se acepten claves de alta entropía y longitud adecuada."""
     config_prod = Configuracion(
         ENVIRONMENT="production",
+        SUPABASE_URL="https://auth.example.com",
+        SUPABASE_SERVICE_ROLE_KEY=__import__("secrets").token_urlsafe(48),
         AES_SECRET_KEY="k8N$9zP2q!L5mR7vX3wY0aB4cE6gH1jK3mN5pQ7rT9vX1z",
         HMAC_PEPPER_KEY="f3A#9pL1w$8xZ4mQ7vR0eT2yU5bN8cM1jK4gH6sD9vX2zB",
         JWT_SECRET_KEY="t7X@2mN5q$8wZ1vR4eT9yU3bN6cM0jK5gH8sD2vX7zB9pL"
