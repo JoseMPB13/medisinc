@@ -211,6 +211,7 @@ def test_modificar_settings_no_permite_demo_en_produccion(cliente_aislado, monke
     """Defensa del endpoint si un código modifica settings tras su validación."""
     cliente, eventos = cliente_aislado
     monkeypatch.setattr(settings, "AUTH_DEMO_ENABLED", True)
+    monkeypatch.setattr(servicio_supabase, "obtener_cliente", lambda: None)
     respuesta = cliente.post("/api/v1/auth/login", json={"correo": "admin@medisinc.bo", "password": "no-valida"})
     assert respuesta.status_code == 503
     assert not eventos

@@ -20,11 +20,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copiar el código fuente de la aplicación y suite de pruebas
+# Copiar únicamente el código fuente de la aplicación para la imagen de producción
 COPY app/ ./app/
-COPY pruebas/ ./pruebas/
-COPY tests/ ./tests/
-COPY conftest.py .
 
 # Exponer el puerto de FastAPI
 EXPOSE 8000
